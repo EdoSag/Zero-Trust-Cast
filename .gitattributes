@@ -1,0 +1,4 @@
+# One kind of line ending everywhere.
+* text=auto eol=lf
+*.png binary
+*.jar binary
