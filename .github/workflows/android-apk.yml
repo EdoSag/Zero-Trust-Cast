@@ -210,7 +210,7 @@ jobs:
         # The Kotlin side's own tests: the H.264 framing, the MP4 pieces the
         # TV plays, and the small web server's checks.
         working-directory: android
-        run: ./gradlew --no-daemon :app:testReleaseUnitTest
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
 
       - name: No tracker code in our own app
         # Shared by the suite (Zero-Trust-Core, packages/zt_release_checks):

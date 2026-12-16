@@ -77,7 +77,7 @@ flutter pub get
 flutter analyze
 flutter test test/
 flutter build apk --release --target-platform android-arm64
-(cd android && ./gradlew :app:testReleaseUnitTest)
+(cd android && ./gradlew :app:testDebugUnitTest)
 ```
 
 Every pull request runs the analyzer and the tests, builds the APK and
