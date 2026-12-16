@@ -124,7 +124,7 @@ class ScreenEncoder(
                     setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                     setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
                     val capabilities = codec.codecInfo.getCapabilitiesForType(MIME).encoderCapabilities
-                    if (capabilities.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)) {
+                    if (capabilities?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true) {
                         // An even bit rate keeps the delay even on Wi-Fi.
                         setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
                     }
