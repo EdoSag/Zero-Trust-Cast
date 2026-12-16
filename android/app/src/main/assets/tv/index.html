@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>ZT Cast</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  #wait { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: center;
+          flex-direction: column; color: #cbd5e1; font: 32px/1.4 sans-serif; text-align: center; }
+  #wait b { color: #fff; font-size: 44px; }
+  #stats { position: absolute; top: 24px; right: 24px; padding: 12px 18px; border-radius: 12px; background: rgba(15, 23, 42, 0.75);
+           color: #e2e8f0; font: 22px/1.5 monospace; white-space: pre; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<video id="video" muted autoplay playsinline></video>
+<div id="wait"><b>ZT Cast</b><span id="waitText">Connecting to the phone…</span></div>
+<div id="stats" class="hidden"></div>
+<script>
+// ZT Cast viewer. Served by the phone itself; it fetches nothing else.
+// Plain ES5, so that older TV browsers run it too.
+(function () {
+  'use strict';
+
+  var video = document.getElementById('video');
+  var wait = document.getElementById('wait');
+  var waitText = document.getElementById('waitText');
+  var statsBox = document.getElementById('stats');
+
+  // The test build shows its numbers; any key on the remote hides them.
+  var showStats = true;
+
+  var socket = null;
+  var mediaSource = null;
+  var buffer = null;
+  var queue = [];
+  var config = null;
+  var started = false;
+  var waitingForKeyframe = true;
+
+  var clockOffset = null; // phone clock minus this TV's clock, in ms
+  var bestRoundTrip = Infinity;
+  var stalls = 0;
+  var delay = null;
+
+  function say(text) {
+    waitText.textContent = text;
+    wait.classList.remove('hidden');
+  }
+
+  function connect() {
+    say('Connecting to the phone…');
+    try {
+      socket = new WebSocket('ws://' + location.host + '/stream');
+    } catch (e) {
+      setTimeout(connect, 1000);
+      return;
+    }
+    socket.binaryType = 'arraybuffer';
+    socket.onopen = function () {
+      say('Waiting for the picture…');
+      bestRoundTrip = Infinity;
+      ping();
+    };
+    socket.onmessage = function (event) {
+      if (typeof event.data === 'string') {
+        text(JSON.parse(event.data));
+      } else {
+        picture(new Uint8Array(event.data));
+      }
+    };
+    socket.onclose = function () {
+      socket = null;
+      say('The phone stopped casting. Waiting for it…');
+      setTimeout(connect, 1000);
+    };
+    socket.onerror = function () {};
+  }
+
+  function send(object) {
+    if (socket && socket.readyState === 1) socket.send(JSON.stringify(object));
+  }
+
+  function ping() {
+    send({ ping: Date.now() });
+  }
+
+  function text(message) {
+    if (message.pong !== undefined) {
+      // The gap between the two clocks, from the quickest answer seen.
+      var now = Date.now();
+      var roundTrip = now - message.pong;
+      if (roundTrip >= 0 && roundTrip < bestRoundTrip) {
+        bestRoundTrip = roundTrip;
+        clockOffset = message.now - (message.pong + roundTrip / 2);
+      }
+      return;
+    }
+    if (message.mime) begin(message);
+  }
+
+  // A new stream: start a new player for it.
+  function begin(message) {
+    if (!window.MediaSource || !MediaSource.isTypeSupported(message.mime)) {
+      say('This TV’s browser cannot play ' + message.mime + '.');
+      send({ error: 'unsupported', mime: message.mime, ua: navigator.userAgent });
+      return;
+    }
+    config = message;
+    queue = [];
+    buffer = null;
+    started = false;
+    waitingForKeyframe = true;
+    mediaSource = new MediaSource();
+    var source = mediaSource;
+    source.addEventListener('sourceopen', function () {
+      if (source !== mediaSource) return;
+      try {
+        buffer = source.addSourceBuffer(message.mime);
+      } catch (e) {
+        say('This TV’s browser cannot play the stream.');
+        return;
+      }
+      buffer.addEventListener('updateend', next);
+      next();
+    });
+    video.src = URL.createObjectURL(source);
+  }
+
+  function isKeyframe(bytes) {
+    // The sample flags in the fixed-size moof the phone writes.
+    return bytes.length > 100 && bytes[96] === 0x02;
+  }
+
+  function picture(bytes) {
+    if (!config) return;
+    var isHeader = bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70; // ftyp
+    if (!isHeader) {
+      if (waitingForKeyframe) {
+        if (!isKeyframe(bytes)) return;
+        waitingForKeyframe = false;
+      }
+      // A slow moment: drop what waits and pick up at the next full picture.
+      if (queue.length > 30) {
+        queue = [queue[0]].filter(function (q) { return q.header; });
+        waitingForKeyframe = true;
+        if (!isKeyframe(bytes)) return;
+        waitingForKeyframe = false;
+      }
+    }
+    queue.push({ data: bytes, header: isHeader });
+    next();
+  }
+
+  function next() {
+    if (!buffer || buffer.updating || queue.length === 0) return;
+    if (mediaSource.readyState !== 'open') return;
+    var item = queue.shift();
+    try {
+      buffer.appendBuffer(item.data);
+    } catch (e) {
+      if (e.name === 'QuotaExceededError') {
+        trim(true);
+        queue.unshift(item);
+      }
+    }
+  }
+
+  // Keep only the last few seconds in memory.
+  function trim(now) {
+    if (!buffer || buffer.updating || video.buffered.length === 0) return;
+    var start = video.buffered.start(0);
+    if (video.currentTime - start > (now ? 1 : 10)) {
+      try {
+        buffer.remove(start, video.currentTime - 1);
+      } catch (e) {}
+    }
+  }
+
+  // Stay at the newest picture: a live picture that falls behind is
+  // brought forward, a little by playing faster, a lot by jumping.
+  function steer() {
+    if (!buffer || video.buffered.length === 0) return;
+    var end = video.buffered.end(video.buffered.length - 1);
+    if (!started) {
+      video.currentTime = Math.max(video.buffered.start(0), end - 0.05);
+      var played = video.play();
+      if (played && played.catch) played.catch(function () {});
+      started = true;
+      wait.classList.add('hidden');
+      return;
+    }
+    var behind = end - video.currentTime;
+    if (behind > 0.6) {
+      video.currentTime = end - 0.05;
+    } else if (behind > 0.15) {
+      video.playbackRate = 1.1;
+    } else {
+      video.playbackRate = 1;
+    }
+    if (video.paused) {
+      var p = video.play();
+      if (p && p.catch) p.catch(function () {});
+    }
+  }
+
+  // A stall only counts once the picture has been moving; the first seek
+  // to the newest picture is not one.
+  var moving = false;
+  video.addEventListener('playing', function () {
+    moving = true;
+  });
+  video.addEventListener('waiting', function () {
+    if (moving) stalls++;
+  });
+
+  function dropped() {
+    if (video.getVideoPlaybackQuality) return video.getVideoPlaybackQuality().droppedVideoFrames;
+    return video.webkitDroppedFrameCount || 0;
+  }
+
+  function report() {
+    var ahead = 0;
+    if (video.buffered.length) ahead = video.buffered.end(video.buffered.length - 1) - video.currentTime;
+    delay = null;
+    if (config && clockOffset !== null && started) {
+      // When the picture now on screen was drawn on the phone, against the
+      // phone's clock now. The TV's own screen adds a little more.
+      delay = Math.round(Date.now() + clockOffset - (config.epoch + video.currentTime * 1000));
+    }
+    var numbers = {
+      delay: delay,
+      buffer: Math.round(ahead * 1000),
+      dropped: dropped(),
+      stalls: stalls,
+      width: video.videoWidth,
+      height: video.videoHeight,
+      ua: navigator.userAgent
+    };
+    send(numbers);
+    if (showStats && started) {
+      statsBox.textContent =
+        'Delay  ' + (delay === null ? '…' : delay + ' ms') + '\n' +
+        'Buffer ' + numbers.buffer + ' ms\n' +
+        'Size   ' + numbers.width + '×' + numbers.height + '\n' +
+        'Dropped ' + numbers.dropped + ', stalls ' + stalls;
+      statsBox.classList.remove('hidden');
+    } else {
+      statsBox.classList.add('hidden');
+    }
+  }
+
+  document.addEventListener('keydown', function () {
+    showStats = !showStats;
+    report();
+  });
+
+  setInterval(steer, 100);
+  setInterval(function () { trim(false); }, 5000);
+  setInterval(ping, 5000);
+  setInterval(report, 1000);
+  connect();
+})();
+</script>
+</body>
+</html>

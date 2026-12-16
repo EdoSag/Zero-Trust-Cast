@@ -1,0 +1,58 @@
+{
+  "@@locale": "en",
+  "appTitle": "ZT Cast",
+  "settings": "Settings",
+  "intro": "Show your phone's screen on your TV. The phone and the TV need to be on the same Wi-Fi.",
+  "testBuildNote": "Test build: picture only, no sound, and the stream is not encrypted yet. Use it on your own home Wi-Fi.",
+  "quality": "Picture",
+  "qualityHd": "720p",
+  "qualityFullHd": "1080p",
+  "qualityFullHdSmooth": "1080p 60",
+  "qualityHint": "Higher settings need a stronger Wi-Fi. If the TV stutters, pick 720p.",
+  "start": "Start casting",
+  "starting": "Starting…",
+  "stop": "Stop casting",
+  "openOnTv": "On the TV, open the web browser and go to:",
+  "copyAddress": "Copy the address",
+  "addressCopied": "Address copied",
+  "waitingForTv": "Waiting for the TV to connect.",
+  "tvConnected": "{count, plural, =1{Showing on 1 TV} other{Showing on {count} TVs}}",
+  "@tvConnected": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "statPicture": "Picture",
+  "statPictureValue": "{width}×{height}, {fps} per second",
+  "@statPictureValue": {
+    "placeholders": {
+      "width": { "type": "int" },
+      "height": { "type": "int" },
+      "fps": { "type": "int" }
+    }
+  },
+  "statData": "Sending",
+  "statDataValue": "{mbps} Mbit/s",
+  "@statDataValue": {
+    "placeholders": { "mbps": { "type": "String" } }
+  },
+  "statDelay": "Delay on the TV",
+  "statDelayValue": "{ms} ms",
+  "@statDelayValue": {
+    "placeholders": { "ms": { "type": "int" } }
+  },
+  "statMeasuring": "Measuring…",
+  "statSmoothness": "Skipped on the TV",
+  "statSmoothnessValue": "{dropped} pictures, {stalls} pauses",
+  "@statSmoothnessValue": {
+    "placeholders": {
+      "dropped": { "type": "int" },
+      "stalls": { "type": "int" }
+    }
+  },
+  "errorConsent": "Casting needs Android's permission to record the screen.",
+  "errorNoWifi": "Connect the phone to your Wi-Fi first.",
+  "errorPort": "The phone could not open a connection for the TV. Try again.",
+  "errorEncoder": "The phone's video chip stopped. Try again, or pick 720p.",
+  "errorOther": "Casting stopped. Try again.",
+  "homeNetworkOnly": "Home network only",
+  "homeNetworkOnlyHint": "The picture goes straight from this phone to the TV over your Wi-Fi. No cloud, no account, and the app never connects to the internet."
+}
