@@ -2,7 +2,8 @@
     xmlns:tools="http://schemas.android.com/tools">
     <!-- The TV's browser fetches the picture from a small web server on this
          phone, so the app needs the network. The server listens on the
-         phone's Wi-Fi address only, and the app never connects out. -->
+         phone's Wi-Fi address only. The app connects out only to the
+         paired TV on the home network, to open that page on it. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- To find the phone's Wi-Fi address (and skip the mobile network and
          any VPN). -->
@@ -13,6 +14,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
     <!-- The notification that holds the Stop button. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- The sound other apps play, sent to the TV with the picture. Android
+         files this under "record audio"; the app never opens the
+         microphone, and asks only when sound is switched on. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <!-- Keeps the Wi-Fi radio awake while casting, for a short delay. -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <!-- The shared core brings fingerprint unlock for apps that lock their
@@ -47,7 +53,7 @@
         <service
             android:name=".capture.CastService"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection"/>
+            android:foregroundServiceType="mediaProjection|microphone"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

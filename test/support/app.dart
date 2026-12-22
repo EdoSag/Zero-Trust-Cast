@@ -30,14 +30,21 @@ class FakeCastBridge implements CastBridge {
 
   /// What start() answers, as if the consent screen got that answer.
   bool consent = true;
-  final started = <CastQuality>[];
+  final started = <(CastQuality, bool)>[];
   int stops = 0;
+  int opens = 0;
+
+  /// The TVs a search finds, the paired TV, and how pairing ends.
+  List<FoundTv> tvs = const [];
+  PairedTv? paired;
+  PairingError? pairingFails;
+  final pairedWith = <FoundTv>[];
 
   void send(CastStatus status) => _statuses.add(status);
 
   @override
-  Future<bool> start(CastQuality quality) async {
-    started.add(quality);
+  Future<bool> start(CastQuality quality, {bool sound = true}) async {
+    started.add((quality, sound));
     return consent;
   }
 
@@ -46,6 +53,27 @@ class FakeCastBridge implements CastBridge {
 
   @override
   Stream<CastStatus> statuses() => _statuses.stream;
+
+  @override
+  Future<void> openOnTv() async => opens++;
+
+  @override
+  Future<PairedTv?> pairedTv() async => paired;
+
+  @override
+  Future<void> forgetTv() async => paired = null;
+
+  @override
+  Future<List<FoundTv>> findTvs() async => tvs;
+
+  @override
+  Future<PairedTv> pairTv(FoundTv tv, {void Function()? onPrompt}) async {
+    pairedWith.add(tv);
+    onPrompt?.call();
+    final fails = pairingFails;
+    if (fails != null) throw PairingException(fails);
+    return paired = PairedTv(id: tv.id, name: tv.name);
+  }
 }
 
 List<Override> testOverrides(FakeCastBridge bridge) => [

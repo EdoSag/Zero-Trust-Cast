@@ -36,7 +36,7 @@ void main() {
     await tester.pump();
     await tester.tap(key('start'));
     await tester.pump();
-    expect(bridge.started, [CastQuality.hd]);
+    expect(bridge.started, [(CastQuality.hd, true)]);
     expect(key('error'), findsNothing);
   });
 
@@ -145,5 +145,97 @@ void main() {
     await tester.tap(key('open-settings'));
     await tester.pumpAndSettle();
     expect(key('settings-home-network'), findsOneWidget);
+  });
+
+  testWidgets('sound can be switched off before casting', (tester) async {
+    window(tester, pixel);
+    final bridge = FakeCastBridge();
+    await tester.pumpWidget(testApp(bridge));
+    await tester.pump();
+    await tester.ensureVisible(key('sound'));
+    await tester.tap(key('sound'));
+    await tester.pump();
+    await tester.ensureVisible(key('start'));
+    await tester.tap(key('start'));
+    await tester.pump();
+    expect(bridge.started, [(CastQuality.fullHd, false)]);
+  });
+
+  testWidgets('pairing finds the TV, and the home screen then names it', (
+    tester,
+  ) async {
+    window(tester, pixel);
+    final bridge = FakeCastBridge()
+      ..tvs = const [
+        FoundTv(id: 'tv-1', name: 'Living room TV', host: '192.168.1.30'),
+      ];
+    await tester.pumpWidget(testApp(bridge));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(key('pair-tv'));
+    await tester.tap(key('pair-tv'));
+    await tester.pumpAndSettle();
+    expect(find.text('Living room TV'), findsOneWidget);
+    await tester.tap(key('found-tv-0'));
+    await tester.pumpAndSettle();
+    expect(key('pair-done'), findsOneWidget);
+    expect(bridge.pairedWith.single.host, '192.168.1.30');
+    await tester.tap(key('pair-close'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<Text>(key('tv-state')).data,
+      contains('Living room TV'),
+    );
+    await tester.ensureVisible(key('forget-tv'));
+    await tester.tap(key('forget-tv'));
+    await tester.pumpAndSettle();
+    expect(key('pair-tv'), findsOneWidget);
+  });
+
+  testWidgets('a TV turned down on screen says how to try again', (
+    tester,
+  ) async {
+    window(tester, pixel);
+    final bridge = FakeCastBridge()..pairingFails = PairingError.refused;
+    await tester.pumpWidget(testApp(bridge));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(key('pair-tv'));
+    await tester.tap(key('pair-tv'));
+    await tester.pumpAndSettle();
+    expect(key('pair-none'), findsOneWidget);
+    await tester.enterText(key('tv-address'), '192.168.1.44');
+    await tester.tap(key('pair-address'));
+    await tester.pumpAndSettle();
+    expect(key('pair-error'), findsOneWidget);
+    expect(bridge.pairedWith.single.host, '192.168.1.44');
+  });
+
+  testWidgets('while casting it shows how opening on the TV went', (
+    tester,
+  ) async {
+    window(tester, pixel);
+    final bridge = FakeCastBridge();
+    await tester.pumpWidget(testApp(bridge));
+    await tester.pump();
+    bridge.send(
+      const CastStatus(
+        state: CastState.casting,
+        address: 'http://192.168.1.20:8080',
+        sound: CastSound.on,
+        tvLink: TvLinkState.failed,
+        tvName: 'Living room TV',
+        viewers: 1,
+        tv: TvReport(delayMs: 120, soundNeedsOk: true),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(
+      tester.widget<Text>(key('tv-link')).data,
+      contains('Living room TV'),
+    );
+    expect(key('sound-needs-ok'), findsOneWidget);
+    await tester.tap(key('open-on-tv'));
+    await tester.pump();
+    expect(bridge.opens, 1);
   });
 }

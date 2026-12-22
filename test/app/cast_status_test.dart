@@ -62,4 +62,20 @@ void main() {
       expect(q.bitrate, lessThanOrEqualTo(12000000));
     }
   });
+
+  test('sound and the paired TV read from the status', () {
+    final status = CastStatus.fromMap({
+      'state': 'casting',
+      'sound': 'unavailable',
+      'tvLink': 'changed',
+      'tvName': 'Bedroom TV',
+      'tv': {'sound': 'press OK'},
+    });
+    expect(status.sound, CastSound.unavailable);
+    expect(status.tvLink, TvLinkState.changed);
+    expect(status.tvName, 'Bedroom TV');
+    expect(status.tv!.soundNeedsOk, isTrue);
+    expect(CastStatus.fromMap({'tvLink': 'other'}).tvLink, isNull);
+    expect(CastStatus.fromMap({}).sound, CastSound.off);
+  });
 }

@@ -53,6 +53,11 @@ void main() {
       'android.permission.POST_NOTIFICATIONS',
       // Keeps the Wi-Fi awake while casting.
       'android.permission.WAKE_LOCK',
+      // The sound other apps play. Android files it under recording audio,
+      // and the service that takes it under the microphone; the app never
+      // opens the microphone.
+      'android.permission.RECORD_AUDIO',
+      'android.permission.FOREGROUND_SERVICE_MICROPHONE',
     });
     expect(main.removed, contains('android.permission.USE_BIOMETRIC'));
   });

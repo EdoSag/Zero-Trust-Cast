@@ -74,9 +74,12 @@ kotlin {
 }
 
 dependencies {
-    // The stream code (stream/) is plain Kotlin and is tested on the
-    // computer: cd android && ./gradlew :app:testReleaseUnitTest
+    // The stream code (stream/) and the TV link (tv/LgTv.kt) are plain
+    // Kotlin and are tested on the computer:
+    // cd android && ./gradlew :app:testDebugUnitTest
     testImplementation("junit:junit:4.13.2")
+    // Android has org.json built in; tests on the computer need the real one.
+    testImplementation("org.json:json:20240303")
 }
 
 flutter {

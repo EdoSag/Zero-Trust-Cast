@@ -118,7 +118,7 @@ abstract class AppL10n {
   /// No description provided for @testBuildNote.
   ///
   /// In en, this message translates to:
-  /// **'Test build: picture only, no sound, and the stream is not encrypted yet. Use it on your own home Wi-Fi.'**
+  /// **'Test build: the stream is not encrypted yet. Use it on your own home Wi-Fi.'**
   String get testBuildNote;
 
   /// No description provided for @quality.
@@ -292,8 +292,212 @@ abstract class AppL10n {
   /// No description provided for @homeNetworkOnlyHint.
   ///
   /// In en, this message translates to:
-  /// **'The picture goes straight from this phone to the TV over your Wi-Fi. No cloud, no account, and the app never connects to the internet.'**
+  /// **'The picture and sound go straight from this phone to your TV over your Wi-Fi. No cloud, no account, and the app connects to nothing but your TV.'**
   String get homeNetworkOnlyHint;
+
+  /// No description provided for @sound.
+  ///
+  /// In en, this message translates to:
+  /// **'Sound'**
+  String get sound;
+
+  /// No description provided for @soundHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Sends what the phone plays to the TV. Android calls this recording audio; the microphone stays off. Some apps don\'t allow it and stay silent.'**
+  String get soundHint;
+
+  /// No description provided for @soundUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'No sound: Android\'s permission to record audio was turned down.'**
+  String get soundUnavailable;
+
+  /// No description provided for @soundNeedsOk.
+  ///
+  /// In en, this message translates to:
+  /// **'Press OK on the TV remote to turn on the sound.'**
+  String get soundNeedsOk;
+
+  /// No description provided for @statSound.
+  ///
+  /// In en, this message translates to:
+  /// **'Sound'**
+  String get statSound;
+
+  /// No description provided for @statSoundOn.
+  ///
+  /// In en, this message translates to:
+  /// **'On'**
+  String get statSoundOn;
+
+  /// No description provided for @statSoundOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get statSoundOff;
+
+  /// No description provided for @tvTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your TV'**
+  String get tvTitle;
+
+  /// No description provided for @tvNotPaired.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair your LG TV once, and casting opens on it by itself.'**
+  String get tvNotPaired;
+
+  /// No description provided for @tvPaired.
+  ///
+  /// In en, this message translates to:
+  /// **'Casting opens on {name} by itself.'**
+  String tvPaired(String name);
+
+  /// No description provided for @pairTv.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair with your TV'**
+  String get pairTv;
+
+  /// No description provided for @forgetTv.
+  ///
+  /// In en, this message translates to:
+  /// **'Forget this TV'**
+  String get forgetTv;
+
+  /// No description provided for @pairTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair with your TV'**
+  String get pairTitle;
+
+  /// No description provided for @pairIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on the TV and keep it on the same Wi-Fi as the phone.'**
+  String get pairIntro;
+
+  /// No description provided for @pairSearching.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for LG TVs…'**
+  String get pairSearching;
+
+  /// No description provided for @pairNoneFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No LG TV found on this Wi-Fi. Check that the TV is on, or type its address.'**
+  String get pairNoneFound;
+
+  /// No description provided for @pairSearchAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Search again'**
+  String get pairSearchAgain;
+
+  /// No description provided for @pairByAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Or type the TV\'s address'**
+  String get pairByAddress;
+
+  /// No description provided for @pairAddressHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Like 192.168.1.30, from the TV\'s network settings'**
+  String get pairAddressHint;
+
+  /// No description provided for @pairAddressButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair'**
+  String get pairAddressButton;
+
+  /// No description provided for @pairWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting to {name}…'**
+  String pairWaiting(String name);
+
+  /// No description provided for @pairAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'On the TV, choose Accept to let ZT Cast open its page.'**
+  String get pairAccept;
+
+  /// No description provided for @pairDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Paired with {name}.'**
+  String pairDone(String name);
+
+  /// No description provided for @pairRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV did not allow it. Try again and choose Accept on the TV.'**
+  String get pairRefused;
+
+  /// No description provided for @pairTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody answered on the TV. Try again and choose Accept on the TV.'**
+  String get pairTimeout;
+
+  /// No description provided for @pairNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'The phone could not reach the TV. Check that it is on and on the same Wi-Fi.'**
+  String get pairNetwork;
+
+  /// No description provided for @pairAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'That is not an address on a home network.'**
+  String get pairAddress;
+
+  /// No description provided for @tvOpening.
+  ///
+  /// In en, this message translates to:
+  /// **'Opening on {name}…'**
+  String tvOpening(String name);
+
+  /// No description provided for @tvOpened.
+  ///
+  /// In en, this message translates to:
+  /// **'Opened on {name}.'**
+  String tvOpened(String name);
+
+  /// No description provided for @tvFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach {name}. Is it on?'**
+  String tvFailed(String name);
+
+  /// No description provided for @tvChanged.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is not the TV you paired. Pair it again to use it.'**
+  String tvChanged(String name);
+
+  /// No description provided for @tvRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} turned the phone away. Pair it again.'**
+  String tvRefused(String name);
+
+  /// No description provided for @tvOpenAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Open on the TV again'**
+  String get tvOpenAgain;
+
+  /// No description provided for @orOpenOnTv.
+  ///
+  /// In en, this message translates to:
+  /// **'Or, on any TV, open the web browser and go to:'**
+  String get orOpenOnTv;
 }
 
 class _AppL10nDelegate extends LocalizationsDelegate<AppL10n> {

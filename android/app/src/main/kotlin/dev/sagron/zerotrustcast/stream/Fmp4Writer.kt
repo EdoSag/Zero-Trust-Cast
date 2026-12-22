@@ -145,37 +145,62 @@ class Fmp4Writer(
         duration: Int,
         keyframe: Boolean,
         sample: ByteArray,
-    ): ByteArray {
-        val out = Boxes(MOOF_SIZE + 8 + sample.size)
-        out.box("moof") {
-            fullBox("mfhd", 0, 0) { u32(sequence) }
-            box("traf") {
-                // 0x020000: positions count from the start of this moof.
-                fullBox("tfhd", 0, 0x020000) { u32(TRACK_ID) }
-                fullBox("tfdt", 1, 0) { u64(decodeTime) }
-                // data offset, and per sample: duration, size, flags.
-                fullBox("trun", 0, 0x000701) {
-                    u32(1)
-                    u32(MOOF_SIZE + 8)
-                    u32(duration)
-                    u32(sample.size)
-                    u32(if (keyframe) 0x02000000 else 0x01010000)
-                }
-            }
-        }
-        check(out.size() == MOOF_SIZE) { "moof is ${out.size()} bytes, not $MOOF_SIZE" }
-        out.box("mdat") { bytes(sample) }
-        return out.toByteArray()
-    }
+    ): ByteArray = mediaFragment(
+        TRACK_ID,
+        sequence,
+        decodeTime,
+        duration,
+        if (keyframe) SYNC_SAMPLE else OTHER_SAMPLE,
+        sample,
+    )
 
     companion object {
         /** Ticks per second in every time this writer takes. */
         const val TIMESCALE = 90_000
         private const val TRACK_ID = 1
-
-        // moof(8) + mfhd(16) + traf(8) + tfhd(16) + tfdt(20) + trun(32)
-        private const val MOOF_SIZE = 100
     }
+}
+
+// Sample flags: a sample others depend on (a full picture, or any piece of
+// sound), and one that depends on others.
+internal const val SYNC_SAMPLE = 0x02000000
+internal const val OTHER_SAMPLE = 0x01010000
+
+// moof(8) + mfhd(16) + traf(8) + tfhd(16) + tfdt(20) + trun(32)
+internal const val MOOF_SIZE = 100
+
+/**
+ * One sample as one fragment: a fixed-size moof, then the sample. The TV's
+ * page reads a picture's flags at byte 96, so the size never changes.
+ */
+internal fun mediaFragment(
+    trackId: Int,
+    sequence: Int,
+    decodeTime: Long,
+    duration: Int,
+    flags: Int,
+    sample: ByteArray,
+): ByteArray {
+    val out = Boxes(MOOF_SIZE + 8 + sample.size)
+    out.box("moof") {
+        fullBox("mfhd", 0, 0) { u32(sequence) }
+        box("traf") {
+            // 0x020000: positions count from the start of this moof.
+            fullBox("tfhd", 0, 0x020000) { u32(trackId) }
+            fullBox("tfdt", 1, 0) { u64(decodeTime) }
+            // data offset, and per sample: duration, size, flags.
+            fullBox("trun", 0, 0x000701) {
+                u32(1)
+                u32(MOOF_SIZE + 8)
+                u32(duration)
+                u32(sample.size)
+                u32(flags)
+            }
+        }
+    }
+    check(out.size() == MOOF_SIZE) { "moof is ${out.size()} bytes, not $MOOF_SIZE" }
+    out.box("mdat") { bytes(sample) }
+    return out.toByteArray()
 }
 
 /** MP4 boxes: a four-byte size, a four-letter name, then what is inside. */

@@ -94,20 +94,26 @@ class StreamServerTest {
         assertTrue(head.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo="))
         assertTrue(joined.await(5, TimeUnit.SECONDS))
 
-        server.setConfig("{\"mime\":\"video/mp4\"}", byteArrayOf(1, 2, 3))
+        server.setConfig("{\"mime\":\"video/mp4\"}", byteArrayOf(1, 2, 3), byteArrayOf(7))
+        // Sound before the first full picture is skipped: sound follows the picture.
+        server.sendSound(byteArrayOf(8))
         // Not a full picture: the viewer skips it and asks for one.
         val before = keyframeRequests.get()
         server.sendFrame(byteArrayOf(9), keyframe = false)
         assertTrue(keyframeRequests.get() > before)
         server.sendFrame(byteArrayOf(4, 5), keyframe = true)
+        server.sendSound(byteArrayOf(10))
         server.sendFrame(byteArrayOf(6), keyframe = false)
 
         val config = WebSocketFrames.read(input)!!
         assertEquals(WebSocketFrames.TEXT, config.opcode)
         assertEquals("{\"mime\":\"video/mp4\"}", String(config.payload))
-        assertArrayEquals(byteArrayOf(1, 2, 3), WebSocketFrames.read(input)!!.payload)
-        assertArrayEquals(byteArrayOf(4, 5), WebSocketFrames.read(input)!!.payload)
-        assertArrayEquals(byteArrayOf(6), WebSocketFrames.read(input)!!.payload)
+        // Each binary message says what it carries in its first byte.
+        assertArrayEquals(byteArrayOf(0x00, 1, 2, 3), WebSocketFrames.read(input)!!.payload)
+        assertArrayEquals(byteArrayOf(0x10, 7), WebSocketFrames.read(input)!!.payload)
+        assertArrayEquals(byteArrayOf(0x01, 4, 5), WebSocketFrames.read(input)!!.payload)
+        assertArrayEquals(byteArrayOf(0x11, 10), WebSocketFrames.read(input)!!.payload)
+        assertArrayEquals(byteArrayOf(0x01, 6), WebSocketFrames.read(input)!!.payload)
 
         // The page's clock check is answered; anything else is a report.
         val out = socket.getOutputStream()
@@ -143,5 +149,18 @@ class StreamServerTest {
         // A browser's messages to the phone are small; a large one is refused.
         val large = runCatching { WebSocketFrames.read(ByteArrayInputStream(WebSocketFrames.binary(ByteArray(70000)))) }
         assertTrue(large.exceptionOrNull() is java.io.IOException)
+        // A tagged message carries its tag before the payload.
+        val tagged = WebSocketFrames.read(ByteArrayInputStream(WebSocketFrames.binary(0x11, ByteArray(200) { 3 })))!!
+        assertEquals(201, tagged.payload.size)
+        assertEquals(0x11, tagged.payload[0].toInt())
+    }
+
+    @Test
+    fun `a client's messages are masked and read back whole`() {
+        val payload = ByteArray(300) { it.toByte() }
+        val frame = WebSocketFrames.clientFrame(WebSocketFrames.TEXT, payload, byteArrayOf(1, 2, 3, 4))
+        assertEquals(0x80 or 126, frame[1].toInt() and 0xFF)
+        val read = WebSocketFrames.read(ByteArrayInputStream(frame))!!
+        assertArrayEquals(payload, read.payload)
     }
 }

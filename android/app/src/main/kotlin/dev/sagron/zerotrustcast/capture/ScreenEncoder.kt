@@ -123,6 +123,10 @@ class ScreenEncoder(
                     setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
                     setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                     setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                        // Hand each picture out as soon as it is done.
+                        setInteger(MediaFormat.KEY_LATENCY, 1)
+                    }
                     val capabilities = codec.codecInfo.getCapabilitiesForType(MIME).encoderCapabilities
                     if (capabilities?.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR) == true) {
                         // An even bit rate keeps the delay even on Wi-Fi.

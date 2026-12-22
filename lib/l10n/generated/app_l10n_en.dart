@@ -20,7 +20,7 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get testBuildNote =>
-      'Test build: picture only, no sound, and the stream is not encrypted yet. Use it on your own home Wi-Fi.';
+      'Test build: the stream is not encrypted yet. Use it on your own home Wi-Fi.';
 
   @override
   String get quality => 'Picture';
@@ -128,5 +128,133 @@ class AppL10nEn extends AppL10n {
 
   @override
   String get homeNetworkOnlyHint =>
-      'The picture goes straight from this phone to the TV over your Wi-Fi. No cloud, no account, and the app never connects to the internet.';
+      'The picture and sound go straight from this phone to your TV over your Wi-Fi. No cloud, no account, and the app connects to nothing but your TV.';
+
+  @override
+  String get sound => 'Sound';
+
+  @override
+  String get soundHint =>
+      'Sends what the phone plays to the TV. Android calls this recording audio; the microphone stays off. Some apps don\'t allow it and stay silent.';
+
+  @override
+  String get soundUnavailable =>
+      'No sound: Android\'s permission to record audio was turned down.';
+
+  @override
+  String get soundNeedsOk => 'Press OK on the TV remote to turn on the sound.';
+
+  @override
+  String get statSound => 'Sound';
+
+  @override
+  String get statSoundOn => 'On';
+
+  @override
+  String get statSoundOff => 'Off';
+
+  @override
+  String get tvTitle => 'Your TV';
+
+  @override
+  String get tvNotPaired =>
+      'Pair your LG TV once, and casting opens on it by itself.';
+
+  @override
+  String tvPaired(String name) {
+    return 'Casting opens on $name by itself.';
+  }
+
+  @override
+  String get pairTv => 'Pair with your TV';
+
+  @override
+  String get forgetTv => 'Forget this TV';
+
+  @override
+  String get pairTitle => 'Pair with your TV';
+
+  @override
+  String get pairIntro =>
+      'Turn on the TV and keep it on the same Wi-Fi as the phone.';
+
+  @override
+  String get pairSearching => 'Looking for LG TVs…';
+
+  @override
+  String get pairNoneFound =>
+      'No LG TV found on this Wi-Fi. Check that the TV is on, or type its address.';
+
+  @override
+  String get pairSearchAgain => 'Search again';
+
+  @override
+  String get pairByAddress => 'Or type the TV\'s address';
+
+  @override
+  String get pairAddressHint =>
+      'Like 192.168.1.30, from the TV\'s network settings';
+
+  @override
+  String get pairAddressButton => 'Pair';
+
+  @override
+  String pairWaiting(String name) {
+    return 'Connecting to $name…';
+  }
+
+  @override
+  String get pairAccept =>
+      'On the TV, choose Accept to let ZT Cast open its page.';
+
+  @override
+  String pairDone(String name) {
+    return 'Paired with $name.';
+  }
+
+  @override
+  String get pairRefused =>
+      'The TV did not allow it. Try again and choose Accept on the TV.';
+
+  @override
+  String get pairTimeout =>
+      'Nobody answered on the TV. Try again and choose Accept on the TV.';
+
+  @override
+  String get pairNetwork =>
+      'The phone could not reach the TV. Check that it is on and on the same Wi-Fi.';
+
+  @override
+  String get pairAddress => 'That is not an address on a home network.';
+
+  @override
+  String tvOpening(String name) {
+    return 'Opening on $name…';
+  }
+
+  @override
+  String tvOpened(String name) {
+    return 'Opened on $name.';
+  }
+
+  @override
+  String tvFailed(String name) {
+    return 'Could not reach $name. Is it on?';
+  }
+
+  @override
+  String tvChanged(String name) {
+    return '$name is not the TV you paired. Pair it again to use it.';
+  }
+
+  @override
+  String tvRefused(String name) {
+    return '$name turned the phone away. Pair it again.';
+  }
+
+  @override
+  String get tvOpenAgain => 'Open on the TV again';
+
+  @override
+  String get orOpenOnTv => 'Or, on any TV, open the web browser and go to:';
 }

@@ -13,8 +13,6 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
@@ -26,14 +24,15 @@ import android.util.Log
 import android.view.Display
 import dev.sagron.zerotrustcast.MainActivity
 import dev.sagron.zerotrustcast.R
+import dev.sagron.zerotrustcast.stream.AacFmp4Writer
 import dev.sagron.zerotrustcast.stream.Fmp4Writer
 import dev.sagron.zerotrustcast.stream.StreamServer
+import dev.sagron.zerotrustcast.tv.TvAccess
+import dev.sagron.zerotrustcast.tv.TvChangedException
+import dev.sagron.zerotrustcast.tv.TvRefusedException
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
-import java.net.Inet4Address
-import java.net.InetAddress
-import java.net.NetworkInterface
 
 /**
  * Runs the cast while the app is out of sight: records the screen (after
@@ -41,7 +40,7 @@ import java.net.NetworkInterface
  * browser from the phone's Wi-Fi address. Android shows its "sharing your
  * screen" sign for as long as this runs, and the notification stops it.
  */
-class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
+class CastService : Service(), ScreenEncoder.Callback, SoundCapture.Callback, StreamServer.Listener {
 
     private lateinit var thread: HandlerThread
     private lateinit var handler: Handler
@@ -50,6 +49,15 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
     private var display: VirtualDisplay? = null
     private var encoder: ScreenEncoder? = null
     private var writer: Fmp4Writer? = null
+    private var sound: SoundCapture? = null
+    private var soundWriter: AacFmp4Writer? = null
+
+    /** "on", "off" (not asked for), or "unavailable" (asked, but Android said no). */
+    private var soundState = "off"
+
+    /** Opening the page on the paired TV: "opening", "open", "failed", "changed", "refused", or null. */
+    @Volatile private var tvLink: String? = null
+    @Volatile private var tvName: String? = null
     private var server: StreamServer? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var page: ByteArray? = null
@@ -63,10 +71,14 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
     /** The size of what is recorded when one app is shared, else null. */
     private var sharedSize: Pair<Int, Int>? = null
 
-    // The stream's clock, all on the encoder thread.
+    // The stream's clock, all on the encoder thread. Pictures and sound
+    // are both stamped with the phone's running clock; [baseUs] is that
+    // clock at the stream's first picture, its time zero.
     private var sequence = 0
     private var decodeTime = 0L
     private var lastTimeUs = -1L
+    private var baseUs = -1L
+    private var nextSoundTime = -1L
     private var lastKeyframeRequest = 0L
 
     // Measured over the last second.
@@ -87,8 +99,22 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                // Android wants the notification up before the recording starts.
-                startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                // Android wants the notification up before the recording
+                // starts. Taking the sound other apps play counts as using
+                // the microphone to Android, though the microphone stays off.
+                val withSound = intent.getBooleanExtra(EXTRA_SOUND, false)
+                val types = if (withSound) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                }
+                val withSoundGranted = try {
+                    startForeground(NOTIFICATION_ID, notification(), types)
+                    withSound
+                } catch (e: SecurityException) {
+                    startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                    false
+                }
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
                 val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -104,10 +130,11 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
                     if (data == null) {
                         fail("consent")
                     } else {
-                        begin(resultCode, data, side, rate, bits)
+                        begin(resultCode, data, side, rate, bits, withSound, withSoundGranted)
                     }
                 }
             }
+            ACTION_OPEN_TV -> handler.post { if (started) openOnTv() }
             // Stop, or Android brought the service back without an order:
             // a recording never starts again without the consent screen.
             else -> handler.post { end(null) }
@@ -123,14 +150,14 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
 
     // ---- Starting and stopping (encoder thread) ----
 
-    private fun begin(resultCode: Int, data: Intent, side: Int, rate: Int, bits: Int) {
+    private fun begin(resultCode: Int, data: Intent, side: Int, rate: Int, bits: Int, soundAsked: Boolean, soundAllowed: Boolean) {
         started = true
         longSide = side.coerceIn(640, 3840)
         fps = rate.coerceIn(10, 60)
         bitrate = bits.coerceIn(500_000, 40_000_000)
         publish(CastStatus.STARTING)
 
-        val lan = findLanAddress()
+        val lan = Lan.find(this)?.address
         if (lan == null) {
             fail("no_wifi")
             return
@@ -166,6 +193,8 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
                 handler,
             )
             made.start()
+            soundState = if (soundAsked) "unavailable" else "off"
+            if (soundAllowed) startSound(granted)
         } catch (e: IOException) {
             Log.w(TAG, "could not open the port", e)
             fail("port")
@@ -180,6 +209,51 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
         acquireWifiLock()
         publish(CastStatus.CASTING)
         handler.postDelayed(everySecond, 1000)
+        openOnTv()
+    }
+
+    private fun startSound(projection: MediaProjection) {
+        try {
+            val capture = SoundCapture(projection, this)
+            capture.start()
+            sound = capture
+            soundWriter = AacFmp4Writer(SoundCapture.SAMPLE_RATE, SoundCapture.CHANNELS, SoundCapture.audioConfig)
+            soundState = "on"
+        } catch (e: Exception) {
+            // No sound (the phone refused it): the picture goes on alone.
+            Log.w(TAG, "no sound", e)
+            sound = null
+            soundWriter = null
+        }
+    }
+
+    /** Opens the stream's page on the paired TV, if there is one. */
+    private fun openOnTv() {
+        val access = TvAccess(this)
+        val tv = access.saved() ?: return
+        val url = "$address/"
+        tvName = tv.name
+        tvLink = "opening"
+        publish(CastStatus.CASTING)
+        kotlin.concurrent.thread(name = "zt-cast-tv", isDaemon = true) {
+            val result = try {
+                access.open(url)
+                "open"
+            } catch (e: TvChangedException) {
+                "changed"
+            } catch (e: TvRefusedException) {
+                Log.w(TAG, "the TV said no", e)
+                "refused"
+            } catch (e: Exception) {
+                Log.w(TAG, "could not reach the TV", e)
+                "failed"
+            }
+            handler.post {
+                if (!started || address.isEmpty()) return@post
+                tvLink = result
+                publish(CastStatus.CASTING)
+            }
+        }
     }
 
     private fun fail(error: String) = end(error)
@@ -198,6 +272,12 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
         }
         display?.release()
         display = null
+        sound?.stop()
+        sound = null
+        soundWriter = null
+        soundState = "off"
+        tvLink = null
+        tvName = null
         encoder?.release()
         encoder = null
         writer = null
@@ -287,32 +367,73 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
         if (encoder !== this.encoder) return
         val mp4 = writer ?: return
         val web = server ?: return
-        val duration: Int
         if (lastTimeUs < 0) {
             if (!keyframe) return // A stream starts at a full picture.
             // The first picture of a stream: tell the viewers what follows.
             // "epoch" is this phone's clock at the stream's time zero, which
             // lets the TV's page work out the delay it shows.
+            baseUs = timeUs
+            nextSoundTime = -1L
             val config = JSONObject()
                 .put("mime", mp4.mimeType)
                 .put("width", encoder.width)
                 .put("height", encoder.height)
                 .put("fps", fps)
                 .put("epoch", clockAt(timeUs))
-            web.setConfig(config.toString(), mp4.initSegment())
-            duration = Fmp4Writer.TIMESCALE / fps
+            val soundMp4 = soundWriter
+            soundMp4?.let { config.put("audio", it.mimeType) }
+            web.setConfig(config.toString(), mp4.initSegment(), soundMp4?.initSegment())
+        }
+        // Each picture is placed at the moment it was drawn, so the sound,
+        // placed the same way, lines up with it. It lasts until the next
+        // one; that is only known when the next one comes, and waiting for
+        // it would add a picture's worth of delay, so the gap before it
+        // stands in.
+        val at = ((timeUs - baseUs) * Fmp4Writer.TIMESCALE / 1_000_000L).coerceAtLeast(decodeTime)
+        val duration = if (lastTimeUs < 0) {
+            Fmp4Writer.TIMESCALE / fps
         } else {
-            // A picture lasts as long as the gap before it. The true length
-            // is only known when the next one comes, and waiting for that
-            // would add a picture's worth of delay.
             val gapUs = (timeUs - lastTimeUs).coerceIn(1_000L, 500_000L)
-            duration = (gapUs * Fmp4Writer.TIMESCALE / 1_000_000L).toInt()
+            (gapUs * Fmp4Writer.TIMESCALE / 1_000_000L).toInt()
         }
         lastTimeUs = timeUs
-        val fragment = mp4.fragment(++sequence, decodeTime, duration, keyframe, sample)
-        decodeTime += duration
+        val fragment = mp4.fragment(++sequence, at, duration, keyframe, sample)
+        decodeTime = at + 1
         web.sendFrame(fragment, keyframe)
         pictures++
+        bytes += fragment.size
+    }
+
+    // ---- The sound (from the sound thread, handled on the encoder thread) ----
+
+    override fun onSound(frame: ByteArray, timeUs: Long) {
+        handler.post { sendSound(frame, timeUs) }
+    }
+
+    override fun onSoundError(error: Exception) {
+        handler.post {
+            if (!started) return@post
+            sound = null
+            soundWriter = null
+            soundState = "unavailable"
+            publish(CastStatus.CASTING)
+        }
+    }
+
+    private fun sendSound(frame: ByteArray, timeUs: Long) {
+        val mp4 = soundWriter ?: return
+        val web = server ?: return
+        if (baseUs < 0 || lastTimeUs < 0) return // No picture yet to line up with.
+        val rate = mp4.sampleRate.toLong()
+        val at = (timeUs - baseUs) * rate / 1_000_000L
+        // Pieces follow each other without gaps; only when the clock and
+        // the count part by more than a few milliseconds does the count
+        // follow the clock.
+        if (nextSoundTime < 0 || kotlin.math.abs(at - nextSoundTime) > rate / 40) nextSoundTime = at
+        if (nextSoundTime < 0) return // Played before the stream began.
+        val fragment = mp4.fragment(++sequence, nextSoundTime, frame)
+        nextSoundTime += AacFmp4Writer.FRAME_SAMPLES
+        web.sendSound(fragment)
         bytes += fragment.size
     }
 
@@ -325,6 +446,8 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
     private fun resetClock() {
         decodeTime = 0L
         lastTimeUs = -1L
+        baseUs = -1L
+        nextSoundTime = -1L
     }
 
     /** The wall clock, in milliseconds, when the picture stamped [timeUs] was drawn. */
@@ -362,6 +485,7 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
             val out = HashMap<String, Any?>()
             for (key in REPORT_NUMBERS) if (o.has(key)) out[key] = o.optDouble(key).takeIf { it.isFinite() }
             if (o.has("ua")) out["ua"] = o.optString("ua").take(300)
+            if (o.has("sound")) out["sound"] = o.optString("sound").take(20)
             out
         } catch (_: JSONException) {
             return
@@ -392,7 +516,10 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
         }
         status["fps"] = shownFps
         status["kbps"] = shownKbps
+        status["sound"] = soundState
         tvReport?.let { status["tv"] = it }
+        tvLink?.let { status["tvLink"] = it }
+        tvName?.let { status["tvName"] = it }
         CastStatus.publish(status)
     }
 
@@ -422,48 +549,6 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
 
     private fun scaledDensity(density: Int, sourceWidth: Int, width: Int): Int =
         (density.toLong() * width / sourceWidth.coerceAtLeast(1)).toInt().coerceAtLeast(72)
-
-    /**
-     * The phone's address on the home network (Wi-Fi, or a cable), never
-     * the mobile network's or a VPN's. The server listens on this address
-     * only.
-     */
-    private fun findLanAddress(): InetAddress? {
-        try {
-            val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            @Suppress("DEPRECATION")
-            for (network in connectivity.allNetworks) {
-                val capabilities = connectivity.getNetworkCapabilities(network) ?: continue
-                if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
-                if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                    !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-                ) {
-                    continue
-                }
-                val link = connectivity.getLinkProperties(network) ?: continue
-                for (linkAddress in link.linkAddresses) {
-                    val a = linkAddress.address
-                    if (a is Inet4Address && a.isSiteLocalAddress) return a
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "could not read the networks", e)
-        }
-        // The phone's own hotspot is not on that list.
-        try {
-            for (nic in NetworkInterface.getNetworkInterfaces()) {
-                if (!nic.isUp || nic.isLoopback) continue
-                val name = nic.name
-                if (!(name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("eth"))) continue
-                for (a in nic.inetAddresses) {
-                    if (a is Inet4Address && a.isSiteLocalAddress) return a
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "could not read the interfaces", e)
-        }
-        return null
-    }
 
     /** Keeps the Wi-Fi radio from dozing between pictures, which adds delay. */
     private fun acquireWifiLock() {
@@ -518,16 +603,18 @@ class CastService : Service(), ScreenEncoder.Callback, StreamServer.Listener {
     companion object {
         const val ACTION_START = "dev.sagron.zerotrustcast.START"
         const val ACTION_STOP = "dev.sagron.zerotrustcast.STOP"
+        const val ACTION_OPEN_TV = "dev.sagron.zerotrustcast.OPEN_TV"
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
         const val EXTRA_LONG_SIDE = "longSide"
         const val EXTRA_FPS = "fps"
         const val EXTRA_BITRATE = "bitrate"
+        const val EXTRA_SOUND = "sound"
 
         private const val TAG = "ZtCast"
         private const val CHANNEL_ID = "cast"
         private const val NOTIFICATION_ID = 1
         private val PORTS = 8080..8089
-        private val REPORT_NUMBERS = listOf("delay", "buffer", "dropped", "stalls", "width", "height")
+        private val REPORT_NUMBERS = listOf("delay", "buffer", "target", "dropped", "stalls", "width", "height")
     }
 }

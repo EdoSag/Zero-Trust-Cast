@@ -14,6 +14,8 @@
   #wait b { color: #fff; font-size: 44px; }
   #stats { position: absolute; top: 24px; right: 24px; padding: 12px 18px; border-radius: 12px; background: rgba(15, 23, 42, 0.75);
            color: #e2e8f0; font: 22px/1.5 monospace; white-space: pre; }
+  #hint { position: absolute; left: 50%; bottom: 48px; transform: translateX(-50%); padding: 14px 24px; border-radius: 14px;
+          background: rgba(15, 23, 42, 0.85); color: #fff; font: 28px/1.4 sans-serif; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -21,32 +23,44 @@
 <video id="video" muted autoplay playsinline></video>
 <div id="wait"><b>ZT Cast</b><span id="waitText">Connecting to the phone…</span></div>
 <div id="stats" class="hidden"></div>
+<div id="hint" class="hidden">Press OK on the remote to turn on the sound</div>
 <script>
 // ZT Cast viewer. Served by the phone itself; it fetches nothing else.
 // Plain ES5, so that older TV browsers run it too.
 (function () {
   'use strict';
 
+  // What the first byte of each binary message says follows.
+  var VIDEO_INIT = 0x00, VIDEO_PIECE = 0x01, SOUND_INIT = 0x10, SOUND_PIECE = 0x11;
+
   var video = document.getElementById('video');
   var wait = document.getElementById('wait');
   var waitText = document.getElementById('waitText');
   var statsBox = document.getElementById('stats');
+  var hint = document.getElementById('hint');
 
-  // The test build shows its numbers; any key on the remote hides them.
+  // The test build shows its numbers; a key on the remote hides them.
   var showStats = true;
 
   var socket = null;
   var mediaSource = null;
-  var buffer = null;
-  var queue = [];
+  var tracks = null; // { video: {buffer, queue}, sound: {buffer, queue} or null }
   var config = null;
   var started = false;
   var waitingForKeyframe = true;
+
+  // How much picture to hold before showing it, in seconds. It starts
+  // small and grows a little after each stall, so a steady Wi-Fi gets the
+  // shortest delay and a busy one plays smoothly.
+  var target = 0.08;
+  var TARGET_MIN = 0.05, TARGET_MAX = 0.6;
+  var lastStall = 0;
 
   var clockOffset = null; // phone clock minus this TV's clock, in ms
   var bestRoundTrip = Infinity;
   var stalls = 0;
   var delay = null;
+  var soundBlocked = false;
 
   function say(text) {
     waitText.textContent = text;
@@ -70,8 +84,8 @@
     socket.onmessage = function (event) {
       if (typeof event.data === 'string') {
         text(JSON.parse(event.data));
-      } else {
-        picture(new Uint8Array(event.data));
+      } else if (event.data.byteLength > 1) {
+        piece(new Uint8Array(event.data)[0], new Uint8Array(event.data, 1));
       }
     };
     socket.onclose = function () {
@@ -112,24 +126,37 @@
       return;
     }
     config = message;
-    queue = [];
-    buffer = null;
     started = false;
     waitingForKeyframe = true;
+    var withSound = !!message.audio && MediaSource.isTypeSupported(message.audio);
+    tracks = { video: { buffer: null, queue: [] }, sound: withSound ? { buffer: null, queue: [] } : null };
     mediaSource = new MediaSource();
     var source = mediaSource;
+    var mine = tracks;
     source.addEventListener('sourceopen', function () {
       if (source !== mediaSource) return;
       try {
-        buffer = source.addSourceBuffer(message.mime);
+        mine.video.buffer = source.addSourceBuffer(message.mime);
       } catch (e) {
         say('This TV’s browser cannot play the stream.');
         return;
       }
-      buffer.addEventListener('updateend', next);
-      next();
+      if (mine.sound) {
+        try {
+          mine.sound.buffer = source.addSourceBuffer(message.audio);
+        } catch (e) {
+          mine.sound = null; // Picture without sound, rather than nothing.
+        }
+      }
+      watch(mine.video);
+      if (mine.sound) watch(mine.sound);
     });
     video.src = URL.createObjectURL(source);
+  }
+
+  function watch(track) {
+    track.buffer.addEventListener('updateend', function () { next(track); });
+    next(track);
   }
 
   function isKeyframe(bytes) {
@@ -137,47 +164,62 @@
     return bytes.length > 100 && bytes[96] === 0x02;
   }
 
-  function picture(bytes) {
-    if (!config) return;
-    var isHeader = bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70; // ftyp
-    if (!isHeader) {
-      if (waitingForKeyframe) {
-        if (!isKeyframe(bytes)) return;
-        waitingForKeyframe = false;
-      }
-      // A slow moment: drop what waits and pick up at the next full picture.
-      if (queue.length > 30) {
-        queue = [queue[0]].filter(function (q) { return q.header; });
-        waitingForKeyframe = true;
-        if (!isKeyframe(bytes)) return;
-        waitingForKeyframe = false;
-      }
-    }
-    queue.push({ data: bytes, header: isHeader });
-    next();
+  function onlyHeaders(queue) {
+    return queue.filter(function (q) { return q.header; });
   }
 
-  function next() {
-    if (!buffer || buffer.updating || queue.length === 0) return;
+  function piece(kind, bytes) {
+    if (!config || !tracks) return;
+    if (kind === VIDEO_INIT) return add(tracks.video, bytes, true);
+    if (kind === SOUND_INIT) return tracks.sound ? add(tracks.sound, bytes, true) : undefined;
+    if (kind === SOUND_PIECE) {
+      // Sound starts with the picture.
+      if (tracks.sound && !waitingForKeyframe) add(tracks.sound, bytes, false);
+      return;
+    }
+    if (kind !== VIDEO_PIECE) return;
+    if (waitingForKeyframe) {
+      if (!isKeyframe(bytes)) return;
+      waitingForKeyframe = false;
+    }
+    // A slow moment: drop what waits and pick up at the next full picture.
+    if (tracks.video.queue.length > 30) {
+      tracks.video.queue = onlyHeaders(tracks.video.queue);
+      if (tracks.sound) tracks.sound.queue = onlyHeaders(tracks.sound.queue);
+      if (!isKeyframe(bytes)) {
+        waitingForKeyframe = true;
+        return;
+      }
+    }
+    add(tracks.video, bytes, false);
+  }
+
+  function add(track, bytes, header) {
+    track.queue.push({ data: bytes, header: header });
+    next(track);
+  }
+
+  function next(track) {
+    if (!track.buffer || track.buffer.updating || track.queue.length === 0) return;
     if (mediaSource.readyState !== 'open') return;
-    var item = queue.shift();
+    var item = track.queue.shift();
     try {
-      buffer.appendBuffer(item.data);
+      track.buffer.appendBuffer(item.data);
     } catch (e) {
       if (e.name === 'QuotaExceededError') {
-        trim(true);
-        queue.unshift(item);
+        trim(track, true);
+        track.queue.unshift(item);
       }
     }
   }
 
   // Keep only the last few seconds in memory.
-  function trim(now) {
-    if (!buffer || buffer.updating || video.buffered.length === 0) return;
-    var start = video.buffered.start(0);
+  function trim(track, now) {
+    if (!track || !track.buffer || track.buffer.updating || track.buffer.buffered.length === 0) return;
+    var start = track.buffer.buffered.start(0);
     if (video.currentTime - start > (now ? 1 : 10)) {
       try {
-        buffer.remove(start, video.currentTime - 1);
+        track.buffer.remove(start, video.currentTime - 1);
       } catch (e) {}
     }
   }
@@ -185,43 +227,94 @@
   // Stay at the newest picture: a live picture that falls behind is
   // brought forward, a little by playing faster, a lot by jumping.
   function steer() {
-    if (!buffer || video.buffered.length === 0) return;
+    if (!tracks || !tracks.video.buffer || video.buffered.length === 0) return;
     var end = video.buffered.end(video.buffered.length - 1);
     if (!started) {
-      video.currentTime = Math.max(video.buffered.start(0), end - 0.05);
-      var played = video.play();
-      if (played && played.catch) played.catch(function () {});
+      video.currentTime = Math.max(video.buffered.start(0), end - target);
+      play();
       started = true;
       wait.classList.add('hidden');
       return;
     }
+    var now = Date.now();
+    if (now - lastStall > 5000 && target > TARGET_MIN) {
+      target = Math.max(TARGET_MIN, target - 0.01);
+      lastStall = now;
+    }
     var behind = end - video.currentTime;
-    if (behind > 0.6) {
-      video.currentTime = end - 0.05;
-    } else if (behind > 0.15) {
-      video.playbackRate = 1.1;
+    if (behind > target + 0.5) {
+      video.currentTime = end - target;
+    } else if (behind > target + 0.1) {
+      video.playbackRate = 1.25;
+    } else if (behind > target + 0.03) {
+      video.playbackRate = 1.08;
     } else {
       video.playbackRate = 1;
     }
-    if (video.paused) {
-      var p = video.play();
-      if (p && p.catch) p.catch(function () {});
-    }
+    if (video.paused) play();
+  }
+
+  function play() {
+    var p = video.play();
+    if (p && p.catch) p.catch(function () {});
   }
 
   // A stall only counts once the picture has been moving; the first seek
   // to the newest picture is not one.
+  // The first seconds settle the sound and picture together; a stall then
+  // does not make the page hold more.
   var moving = false;
+  var movingSince = 0;
   video.addEventListener('playing', function () {
+    if (!moving) {
+      movingSince = Date.now();
+      soundOn(false);
+    }
     moving = true;
   });
   video.addEventListener('waiting', function () {
-    if (moving) stalls++;
+    if (!moving) return;
+    stalls++;
+    if (Date.now() - movingSince < 3000) return;
+    target = Math.min(TARGET_MAX, target + 0.05);
+    lastStall = Date.now();
   });
+
+  // The page starts muted, since a TV's browser may refuse to start sound
+  // on its own. It then turns the sound on; if the browser says no, a
+  // press of OK on the remote does it.
+  function soundOn(fromRemote) {
+    if (!tracks || !tracks.sound || !video.muted) return;
+    video.muted = false;
+    var p = video.play();
+    var blocked = function () {
+      video.muted = true;
+      play();
+      soundBlocked = true;
+      hint.classList.remove('hidden');
+    };
+    if (p && p.then) {
+      p.then(function () {
+        if (video.paused) return blocked();
+        soundBlocked = false;
+        hint.classList.add('hidden');
+      }, blocked);
+    } else {
+      setTimeout(function () {
+        if (video.paused) blocked();
+      }, 300);
+    }
+  }
 
   function dropped() {
     if (video.getVideoPlaybackQuality) return video.getVideoPlaybackQuality().droppedVideoFrames;
     return video.webkitDroppedFrameCount || 0;
+  }
+
+  function soundText() {
+    if (!tracks || !tracks.sound) return 'off';
+    if (video.muted) return soundBlocked ? 'press OK' : 'muted';
+    return 'on';
   }
 
   function report() {
@@ -236,18 +329,21 @@
     var numbers = {
       delay: delay,
       buffer: Math.round(ahead * 1000),
+      target: Math.round(target * 1000),
       dropped: dropped(),
       stalls: stalls,
       width: video.videoWidth,
       height: video.videoHeight,
+      sound: soundText(),
       ua: navigator.userAgent
     };
     send(numbers);
     if (showStats && started) {
       statsBox.textContent =
         'Delay  ' + (delay === null ? '…' : delay + ' ms') + '\n' +
-        'Buffer ' + numbers.buffer + ' ms\n' +
+        'Buffer ' + numbers.buffer + ' ms (aim ' + numbers.target + ')\n' +
         'Size   ' + numbers.width + '×' + numbers.height + '\n' +
+        'Sound  ' + numbers.sound + '\n' +
         'Dropped ' + numbers.dropped + ', stalls ' + stalls;
       statsBox.classList.remove('hidden');
     } else {
@@ -255,13 +351,23 @@
     }
   }
 
-  document.addEventListener('keydown', function () {
+  document.addEventListener('keydown', function (event) {
+    // OK on the remote turns the sound on; any other key shows or hides
+    // the numbers.
+    if (tracks && tracks.sound && video.muted && (event.keyCode === 13 || event.keyCode === 32)) {
+      soundOn(true);
+      return;
+    }
     showStats = !showStats;
     report();
   });
 
   setInterval(steer, 100);
-  setInterval(function () { trim(false); }, 5000);
+  setInterval(function () {
+    if (!tracks) return;
+    trim(tracks.video, false);
+    trim(tracks.sound, false);
+  }, 5000);
   setInterval(ping, 5000);
   setInterval(report, 1000);
   connect();

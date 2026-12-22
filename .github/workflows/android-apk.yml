@@ -175,13 +175,17 @@ jobs:
           # showing the screen on a TV needs. A library that brings another
           # permission in fails the build until it is taken out in the
           # manifest, or added here with its reason.
-          #   INTERNET: the TV fetches the page and the picture from the
-          #     phone, over the home network only.
+          #   INTERNET: the TV fetches the page, picture and sound from the
+          #     phone, and the phone asks the paired TV to open that page,
+          #     over the home network only.
           #   ACCESS_NETWORK_STATE: to find the phone's address on that network.
           #   FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION,
           #     POST_NOTIFICATIONS: capturing the screen runs as a service
           #     with a notification that stops it.
           #   WAKE_LOCK: keeps the Wi-Fi awake while casting.
+          #   RECORD_AUDIO, FOREGROUND_SERVICE_MICROPHONE: the sound other
+          #     apps play, which Android files under recording audio. The
+          #     app never opens the microphone.
           #   DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION: AndroidX's own guard,
           #     a permission the app gives itself; it opens nothing.
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
@@ -193,6 +197,8 @@ jobs:
           android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION
           android.permission.POST_NOTIFICATIONS
           android.permission.WAKE_LOCK
+          android.permission.RECORD_AUDIO
+          android.permission.FOREGROUND_SERVICE_MICROPHONE
           dev.sagron.zerotrustcast.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
           EXTRA=$(sed -nE "s/^uses-permission: name='([^']+)'.*/\1/p" permissions.txt \
             | grep -vxF -f <(printf '%s\n' "$ALLOWED" | sed 's/^ *//') || true)

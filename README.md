@@ -7,19 +7,24 @@ On the phone it is called **ZT Cast**; in stores and on release pages,
 
 It runs on **Android 10 and later**. English and Hebrew.
 
-> **This is an early test build.** It sends the picture only, with no
-> sound, and the stream is **not encrypted yet**: anyone on the same
-> Wi-Fi who opens the address could watch. Use it only on a home network
-> you trust. Encryption and sound come in the next steps.
+> **This is an early test build.** The stream is **not encrypted yet**:
+> anyone on the same Wi-Fi who opens the address could watch. Use it only
+> on a home network you trust. Encryption comes in a next step.
 
 ## How it works
 
-1. Pick a picture quality (720p, 1080p, or 1080p at 60 frames a second)
-   and tap **Start**. Android asks once whether ZT Cast may capture the
-   screen.
-2. The app shows an address such as `192.168.1.20:8080`.
-3. Open the web browser on the TV and type that address. The phone's
-   screen appears, full screen.
+1. Once: pair your LG TV under **Your TV**. The app finds LG TVs on the
+   Wi-Fi, and the TV asks on screen whether to allow the phone.
+2. Pick a picture quality (720p, 1080p, or 1080p at 60 frames a second),
+   leave **Sound** on or switch it off, and tap **Start**. Android asks
+   whether ZT Cast may capture the screen, and the first time, whether it
+   may take the sound.
+3. The paired TV opens the cast in its web browser by itself. On any
+   other TV, open the web browser and type the address the app shows,
+   such as `192.168.1.20:8080`.
+
+If the TV's browser will not start the sound on its own, press OK on the
+remote.
 
 While casting, the app shows how many TVs are watching, the delay from
 phone to TV, and how smooth the picture is. A notification stops the cast
@@ -27,14 +32,23 @@ at any time.
 
 No TV app, no Google Cast and no Miracast are needed: the TV only needs a
 web browser that plays video (any recent LG, Samsung, Sony, Android TV or
-Fire TV does).
+Fire TV does). Opening by itself works with LG TVs (webOS), the way LG's
+own phone app talks to them.
 
 ## Privacy
 
 - **Nothing leaves your home network.** The phone runs a small web server
   that answers only on its Wi-Fi address, and only to requests made to
-  that exact address. There is no server of ours, no account, no ads, no
-  analytics and no crash reports.
+  that exact address. The app connects out only to the paired TV, to open
+  that page. There is no server of ours, no account, no ads, no analytics
+  and no crash reports.
+- **Pairing asks the TV for one thing: to open a page.** The TV's key and
+  certificate are kept in the app's private storage on the phone, left
+  out of backups. A TV that later shows another certificate is refused.
+- **Sound is what other apps play, never the microphone.** Android files
+  it under "record audio", so it asks for that permission. Apps that
+  don't allow their sound to be taken (some banking and protected video
+  apps) stay silent.
 - **The TV page is served by the phone** and fetches nothing from anywhere
   else.
 - **Not encrypted yet** (see above).
@@ -45,10 +59,11 @@ The permissions the app asks for, and why:
 
 | Permission | Why |
 |---|---|
-| Internet | The TV fetches the page and the picture from the phone, on the home network. |
+| Internet | The TV fetches the page, picture and sound from the phone, and the phone asks the paired TV to open it, on the home network. |
 | Network state | To find the phone's address on that network. |
 | Foreground service (media projection), notifications | Capturing the screen runs as a service with a notification that stops it. |
 | Wake lock | Keeps the Wi-Fi awake while casting. |
+| Record audio, foreground service (microphone) | The sound other apps play. Android files it under recording audio; the microphone stays off. Asked only when Sound is on. |
 
 Every build checks the finished APK: it fails if the APK asks for any
 other permission, or if a library brings tracker code in.
@@ -63,10 +78,11 @@ Cast uses the core's no-account mode.
 | Path | What is there |
 |---|---|
 | `lib/` | The app's screens and settings, and the bridge to the Kotlin side (`lib/app/cast.dart`). |
-| `android/app/src/main/kotlin/.../capture/` | Capturing the screen (`CastService.kt`) and encoding it as H.264 (`ScreenEncoder.kt`). |
-| `android/app/src/main/kotlin/.../stream/` | Turning the video into fragmented MP4 (`Fmp4Writer.kt`) and the small web and WebSocket server the TV connects to (`StreamServer.kt`). |
+| `android/app/src/main/kotlin/.../capture/` | Capturing the screen (`CastService.kt`), encoding it as H.264 (`ScreenEncoder.kt`), and the sound as AAC (`SoundCapture.kt`). |
+| `android/app/src/main/kotlin/.../stream/` | Turning picture and sound into fragmented MP4 (`Fmp4Writer.kt`, `AacFmp4Writer.kt`) and the small web and WebSocket server the TV connects to (`StreamServer.kt`). |
+| `android/app/src/main/kotlin/.../tv/` | Finding LG TVs on the Wi-Fi, pairing, and opening the page on the TV (`LgTv.kt`, `TvAccess.kt`). |
 | `android/app/src/main/assets/tv/index.html` | The page the TV opens. Plain ES5 JavaScript with Media Source Extensions, so older TV browsers run it too. |
-| `test/` and `android/app/src/test/` | Tests for the screens, the status from the phone, the permissions, the video framing and the server's checks. |
+| `test/` and `android/app/src/test/` | Tests for the screens and pairing, the status from the phone, the permissions, the picture and sound framing, the server's checks, and pairing with a stand-in TV. |
 
 ## Build from source
 

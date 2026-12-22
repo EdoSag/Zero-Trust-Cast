@@ -22,6 +22,9 @@ import kotlin.concurrent.thread
  * the viewer page, and sends the video down a WebSocket to each viewer.
  *
  * Nothing here leaves the local network: the server never connects out.
+ *
+ * Every binary message starts with one byte that says what follows:
+ * [VIDEO_INIT], [VIDEO_PIECE], [SOUND_INIT] or [SOUND_PIECE].
  */
 class StreamServer(
     private val bindAddress: InetAddress,
@@ -46,7 +49,7 @@ class StreamServer(
 
     private val configLock = Any()
     private var configJson: String? = null
-    private var initSegment: ByteArray? = null
+    private var initSegments: List<ByteArray> = emptyList()
 
     /** The port in use once [start] has returned. */
     var port: Int = 0
@@ -96,22 +99,40 @@ class StreamServer(
 
     /**
      * A new stream starts (at the beginning, and when the picture's size
-     * changes): its description and its header go to every viewer, and each
-     * waits for the next full picture.
+     * changes): its description and its headers (the picture's, and the
+     * sound's when there is sound) go to every viewer, and each waits for
+     * the next full picture.
      */
-    fun setConfig(json: String, init: ByteArray) {
+    fun setConfig(json: String, videoInit: ByteArray, soundInit: ByteArray? = null) {
         synchronized(configLock) {
             configJson = json
-            initSegment = init
-            for (v in viewers) v.restart(json, init)
+            initSegments = listOfNotNull(
+                WebSocketFrames.binary(VIDEO_INIT, videoInit),
+                soundInit?.let { WebSocketFrames.binary(SOUND_INIT, it) },
+            )
+            for (v in viewers) v.restart(json, initSegments)
         }
     }
 
     /** One picture, to every viewer that can take it. */
     fun sendFrame(fragment: ByteArray, keyframe: Boolean) {
+        val message = WebSocketFrames.binary(VIDEO_PIECE, fragment)
         var needKeyframe = false
         for (v in viewers) {
-            if (!v.offer(fragment, keyframe)) needKeyframe = true
+            if (!v.offer(message, keyframe)) needKeyframe = true
+        }
+        if (needKeyframe) listener.onKeyframeNeeded()
+    }
+
+    /**
+     * One piece of sound. A viewer that waits for a full picture skips it:
+     * its sound starts with the picture.
+     */
+    fun sendSound(fragment: ByteArray) {
+        val message = WebSocketFrames.binary(SOUND_PIECE, fragment)
+        var needKeyframe = false
+        for (v in viewers) {
+            if (!v.offerSound(message)) needKeyframe = true
         }
         if (needKeyframe) listener.onKeyframeNeeded()
     }
@@ -174,8 +195,7 @@ class StreamServer(
         synchronized(configLock) {
             viewers.add(viewer)
             val json = configJson
-            val init = initSegment
-            if (json != null && init != null) viewer.restart(json, init)
+            if (json != null) viewer.restart(json, initSegments)
         }
         listener.onViewers(viewers.size)
         listener.onKeyframeNeeded()
@@ -297,34 +317,65 @@ class StreamServer(
             }
         }
 
-        fun restart(json: String, init: ByteArray) {
+        fun restart(json: String, inits: List<ByteArray>) {
             synchronized(lock) {
                 queue.clear()
                 queuedBytes = 0
                 waitingForKeyframe = true
                 add(WebSocketFrames.text(json))
-                add(WebSocketFrames.binary(init))
+                for (init in inits) add(init)
             }
         }
 
         /** False when this viewer needs a full picture to go on. */
-        fun offer(fragment: ByteArray, keyframe: Boolean): Boolean {
+        fun offer(message: ByteArray, keyframe: Boolean): Boolean {
             synchronized(lock) {
                 if (closed) return true
                 if (waitingForKeyframe && !keyframe) return false
-                if (queuedBytes > MAX_QUEUED_BYTES || queue.size > MAX_QUEUED_FRAMES) {
-                    // Too far behind: skip ahead.
-                    queue.clear()
-                    queuedBytes = 0
+                if (tooFarBehind()) {
+                    skipAhead()
                     if (!keyframe) {
                         waitingForKeyframe = true
                         return false
                     }
                 }
                 waitingForKeyframe = false
-                add(WebSocketFrames.binary(fragment))
+                add(message)
                 return true
             }
+        }
+
+        /** Sound follows the picture: none until a full picture has gone. */
+        fun offerSound(message: ByteArray): Boolean {
+            synchronized(lock) {
+                if (closed || waitingForKeyframe) return true
+                if (tooFarBehind()) {
+                    skipAhead()
+                    waitingForKeyframe = true
+                    return false
+                }
+                add(message)
+                return true
+            }
+        }
+
+        private fun tooFarBehind() = queuedBytes > MAX_QUEUED_BYTES || queue.size > MAX_QUEUED_MESSAGES
+
+        /** Drops the pictures and sound waiting, keeping any stream header. */
+        private fun skipAhead() {
+            val kept = queue.filter { isHeader(it) }
+            queue.clear()
+            queuedBytes = 0
+            for (k in kept) add(k)
+        }
+
+        /** A text message (the stream's description) or a header. */
+        private fun isHeader(frame: ByteArray): Boolean {
+            val opcode = frame[0].toInt() and 0x0F
+            if (opcode == WebSocketFrames.TEXT) return true
+            if (opcode != WebSocketFrames.BINARY) return false
+            val kind = frame[WebSocketFrames.headerSize(frame)].toInt()
+            return kind == VIDEO_INIT || kind == SOUND_INIT
         }
 
         fun sendControl(frame: ByteArray) {
@@ -351,8 +402,17 @@ class StreamServer(
 
         private companion object {
             const val MAX_QUEUED_BYTES = 3 * 1024 * 1024
-            const val MAX_QUEUED_FRAMES = 45
+
+            // About a second and a half of pictures and sound.
+            const val MAX_QUEUED_MESSAGES = 120
         }
+    }
+
+    companion object {
+        const val VIDEO_INIT = 0x00
+        const val VIDEO_PIECE = 0x01
+        const val SOUND_INIT = 0x10
+        const val SOUND_PIECE = 0x11
     }
 }
 
@@ -377,17 +437,55 @@ object WebSocketFrames {
     fun text(text: String): ByteArray = frame(TEXT, text.toByteArray(Charsets.UTF_8))
     fun binary(payload: ByteArray): ByteArray = frame(BINARY, payload)
 
-    /** One whole message from the server (never masked). */
-    fun frame(opcode: Int, payload: ByteArray): ByteArray {
-        val n = payload.size
-        val header = when {
-            n < 126 -> byteArrayOf((0x80 or opcode).toByte(), n.toByte())
-            n < 65536 -> byteArrayOf((0x80 or opcode).toByte(), 126, (n ushr 8).toByte(), n.toByte())
+    /** A binary message: one [kind] byte, then [payload], copied once. */
+    fun binary(kind: Int, payload: ByteArray): ByteArray {
+        val n = payload.size + 1
+        val header = header(BINARY, n, masked = false)
+        val out = ByteArray(header.size + n)
+        System.arraycopy(header, 0, out, 0, header.size)
+        out[header.size] = kind.toByte()
+        System.arraycopy(payload, 0, out, header.size + 1, payload.size)
+        return out
+    }
+
+    /** How long the header of a message made by [frame] is. */
+    fun headerSize(frame: ByteArray): Int = when (frame[1].toInt() and 0x7F) {
+        126 -> 4
+        127 -> 10
+        else -> 2
+    }
+
+    private fun header(opcode: Int, n: Int, masked: Boolean): ByteArray {
+        val m = if (masked) 0x80 else 0
+        return when {
+            n < 126 -> byteArrayOf((0x80 or opcode).toByte(), (m or n).toByte())
+            n < 65536 -> byteArrayOf((0x80 or opcode).toByte(), (m or 126).toByte(), (n ushr 8).toByte(), n.toByte())
             else -> byteArrayOf(
-                (0x80 or opcode).toByte(), 127, 0, 0, 0, 0,
+                (0x80 or opcode).toByte(), (m or 127).toByte(), 0, 0, 0, 0,
                 (n ushr 24).toByte(), (n ushr 16).toByte(), (n ushr 8).toByte(), n.toByte(),
             )
         }
+    }
+
+    /**
+     * One whole message from a client (this app, talking to the TV):
+     * clients mask what they send, with [mask] (four random bytes).
+     */
+    fun clientFrame(opcode: Int, payload: ByteArray, mask: ByteArray): ByteArray {
+        require(mask.size == 4)
+        val header = header(opcode, payload.size, masked = true)
+        val out = ByteArray(header.size + 4 + payload.size)
+        System.arraycopy(header, 0, out, 0, header.size)
+        System.arraycopy(mask, 0, out, header.size, 4)
+        val at = header.size + 4
+        for (i in payload.indices) out[at + i] = (payload[i].toInt() xor mask[i and 3].toInt()).toByte()
+        return out
+    }
+
+    /** One whole message from the server (never masked). */
+    fun frame(opcode: Int, payload: ByteArray): ByteArray {
+        val n = payload.size
+        val header = header(opcode, n, masked = false)
         val out = ByteArray(header.size + n)
         System.arraycopy(header, 0, out, 0, header.size)
         System.arraycopy(payload, 0, out, header.size, n)
@@ -396,7 +494,7 @@ object WebSocketFrames {
 
     /** The next message from a browser, or null when the connection ended. */
     @Throws(IOException::class)
-    fun read(input: InputStream): Frame? {
+    fun read(input: InputStream, maxLength: Int = MAX_INCOMING): Frame? {
         val b0 = input.read()
         val b1 = input.read()
         if (b0 < 0 || b1 < 0) return null
@@ -410,7 +508,7 @@ object WebSocketFrames {
         }
         // A browser's messages here are a few hundred bytes. Anything large
         // is not from the viewer page.
-        if (length < 0 || length > MAX_INCOMING) throw IOException("message too large")
+        if (length < 0 || length > maxLength) throw IOException("message too large")
         val mask = if (masked) readFully(input, 4) ?: return null else null
         val payload = readFully(input, length.toInt()) ?: return null
         if (mask != null) {

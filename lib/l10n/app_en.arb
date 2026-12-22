@@ -3,7 +3,7 @@
   "appTitle": "ZT Cast",
   "settings": "Settings",
   "intro": "Show your phone's screen on your TV. The phone and the TV need to be on the same Wi-Fi.",
-  "testBuildNote": "Test build: picture only, no sound, and the stream is not encrypted yet. Use it on your own home Wi-Fi.",
+  "testBuildNote": "Test build: the stream is not encrypted yet. Use it on your own home Wi-Fi.",
   "quality": "Picture",
   "qualityHd": "720p",
   "qualityFullHd": "1080p",
@@ -18,34 +18,56 @@
   "waitingForTv": "Waiting for the TV to connect.",
   "tvConnected": "{count, plural, =1{Showing on 1 TV} other{Showing on {count} TVs}}",
   "@tvConnected": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "statPicture": "Picture",
   "statPictureValue": "{width}×{height}, {fps} per second",
   "@statPictureValue": {
     "placeholders": {
-      "width": { "type": "int" },
-      "height": { "type": "int" },
-      "fps": { "type": "int" }
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      },
+      "fps": {
+        "type": "int"
+      }
     }
   },
   "statData": "Sending",
   "statDataValue": "{mbps} Mbit/s",
   "@statDataValue": {
-    "placeholders": { "mbps": { "type": "String" } }
+    "placeholders": {
+      "mbps": {
+        "type": "String"
+      }
+    }
   },
   "statDelay": "Delay on the TV",
   "statDelayValue": "{ms} ms",
   "@statDelayValue": {
-    "placeholders": { "ms": { "type": "int" } }
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
   },
   "statMeasuring": "Measuring…",
   "statSmoothness": "Skipped on the TV",
   "statSmoothnessValue": "{dropped} pictures, {stalls} pauses",
   "@statSmoothnessValue": {
     "placeholders": {
-      "dropped": { "type": "int" },
-      "stalls": { "type": "int" }
+      "dropped": {
+        "type": "int"
+      },
+      "stalls": {
+        "type": "int"
+      }
     }
   },
   "errorConsent": "Casting needs Android's permission to record the screen.",
@@ -54,5 +76,95 @@
   "errorEncoder": "The phone's video chip stopped. Try again, or pick 720p.",
   "errorOther": "Casting stopped. Try again.",
   "homeNetworkOnly": "Home network only",
-  "homeNetworkOnlyHint": "The picture goes straight from this phone to the TV over your Wi-Fi. No cloud, no account, and the app never connects to the internet."
+  "homeNetworkOnlyHint": "The picture and sound go straight from this phone to your TV over your Wi-Fi. No cloud, no account, and the app connects to nothing but your TV.",
+  "sound": "Sound",
+  "soundHint": "Sends what the phone plays to the TV. Android calls this recording audio; the microphone stays off. Some apps don't allow it and stay silent.",
+  "soundUnavailable": "No sound: Android's permission to record audio was turned down.",
+  "soundNeedsOk": "Press OK on the TV remote to turn on the sound.",
+  "statSound": "Sound",
+  "statSoundOn": "On",
+  "statSoundOff": "Off",
+  "tvTitle": "Your TV",
+  "tvNotPaired": "Pair your LG TV once, and casting opens on it by itself.",
+  "tvPaired": "Casting opens on {name} by itself.",
+  "@tvPaired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pairTv": "Pair with your TV",
+  "forgetTv": "Forget this TV",
+  "pairTitle": "Pair with your TV",
+  "pairIntro": "Turn on the TV and keep it on the same Wi-Fi as the phone.",
+  "pairSearching": "Looking for LG TVs…",
+  "pairNoneFound": "No LG TV found on this Wi-Fi. Check that the TV is on, or type its address.",
+  "pairSearchAgain": "Search again",
+  "pairByAddress": "Or type the TV's address",
+  "pairAddressHint": "Like 192.168.1.30, from the TV's network settings",
+  "pairAddressButton": "Pair",
+  "pairWaiting": "Connecting to {name}…",
+  "@pairWaiting": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pairAccept": "On the TV, choose Accept to let ZT Cast open its page.",
+  "pairDone": "Paired with {name}.",
+  "@pairDone": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pairRefused": "The TV did not allow it. Try again and choose Accept on the TV.",
+  "pairTimeout": "Nobody answered on the TV. Try again and choose Accept on the TV.",
+  "pairNetwork": "The phone could not reach the TV. Check that it is on and on the same Wi-Fi.",
+  "pairAddress": "That is not an address on a home network.",
+  "tvOpening": "Opening on {name}…",
+  "@tvOpening": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "tvOpened": "Opened on {name}.",
+  "@tvOpened": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "tvFailed": "Could not reach {name}. Is it on?",
+  "@tvFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "tvChanged": "{name} is not the TV you paired. Pair it again to use it.",
+  "@tvChanged": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "tvRefused": "{name} turned the phone away. Pair it again.",
+  "@tvRefused": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "tvOpenAgain": "Open on the TV again",
+  "orOpenOnTv": "Or, on any TV, open the web browser and go to:"
 }

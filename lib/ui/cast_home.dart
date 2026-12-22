@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/cast.dart';
 import '../l10n/l10n.dart';
+import 'pair_tv_page.dart';
 import 'settings_page.dart';
 
 /// The app's one screen: start, the address to open on the TV, how the
@@ -31,7 +32,10 @@ class _CastHomeState extends ConsumerState<CastHome> {
     try {
       started = await ref
           .read(castBridgeProvider)
-          .start(ref.read(castQualityProvider));
+          .start(
+            ref.read(castQualityProvider),
+            sound: ref.read(castSoundProvider),
+          );
     } on PlatformException {
       started = false;
     }
@@ -64,40 +68,43 @@ class _CastHomeState extends ConsumerState<CastHome> {
         ],
       ),
       body: SafeArea(
-        child: ListView(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          children: [
-            if (status.state == CastState.casting)
-              _Casting(status: status)
-            else
-              _Ready(error: error, busy: busy),
-            const SizedBox(height: 24),
-            if (status.state == CastState.casting)
-              FilledButton.icon(
-                key: const Key('stop'),
-                onPressed: () => ref.read(castBridgeProvider).stop(),
-                icon: const Icon(Icons.stop_circle_outlined),
-                label: Text(l.stop),
-              )
-            else
-              FilledButton.icon(
-                key: const Key('start'),
-                onPressed: busy ? null : _start,
-                icon: busy
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.cast),
-                label: Text(busy ? l.starting : l.start),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (status.state == CastState.casting)
+                _Casting(status: status)
+              else
+                _Ready(error: error, busy: busy),
+              const SizedBox(height: 24),
+              if (status.state == CastState.casting)
+                FilledButton.icon(
+                  key: const Key('stop'),
+                  onPressed: () => ref.read(castBridgeProvider).stop(),
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  label: Text(l.stop),
+                )
+              else
+                FilledButton.icon(
+                  key: const Key('start'),
+                  onPressed: busy ? null : _start,
+                  icon: busy
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.cast),
+                  label: Text(busy ? l.starting : l.start),
+                ),
+              const SizedBox(height: 24),
+              Text(
+                l.testBuildNote,
+                key: const Key('test-build-note'),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            const SizedBox(height: 24),
-            Text(
-              l.testBuildNote,
-              key: const Key('test-build-note'),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -140,6 +147,19 @@ class _Ready extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         Text(l.qualityHint, style: theme.textTheme.bodySmall),
+        const SizedBox(height: 8),
+        SwitchListTile(
+          key: const Key('sound'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l.sound),
+          subtitle: Text(l.soundHint),
+          value: ref.watch(castSoundProvider),
+          onChanged: busy
+              ? null
+              : (on) => ref.read(castSoundProvider.notifier).set(on),
+        ),
+        const SizedBox(height: 8),
+        const _TvCard(),
         if (error != null) ...[
           const SizedBox(height: 16),
           Text(
@@ -169,7 +189,14 @@ class _Casting extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 8),
-        Text(l.openOnTv, style: theme.textTheme.bodyLarge),
+        if (status.tvLink != null) ...[
+          _TvLinkLine(status: status),
+          const SizedBox(height: 16),
+        ],
+        Text(
+          status.tvLink == null ? l.openOnTv : l.orOpenOnTv,
+          style: theme.textTheme.bodyLarge,
+        ),
         const SizedBox(height: 12),
         Card(
           child: Padding(
@@ -229,6 +256,31 @@ class _Casting extends StatelessWidget {
           label: l.statData,
           value: l.statDataValue((status.kbps / 1000).toStringAsFixed(1)),
         ),
+        _Stat(
+          key: const Key('sound-stat'),
+          label: l.statSound,
+          value: status.sound == CastSound.on ? l.statSoundOn : l.statSoundOff,
+        ),
+        if (status.sound == CastSound.unavailable)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              l.soundUnavailable,
+              key: const Key('sound-unavailable'),
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        if (tv != null && tv.soundNeedsOk)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Text(
+              l.soundNeedsOk,
+              key: const Key('sound-needs-ok'),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         if (status.viewers > 0) ...[
           _Stat(
             key: const Key('delay'),
@@ -275,6 +327,119 @@ class _Stat extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// The paired TV, or the way to pair one.
+class _TvCard extends ConsumerWidget {
+  const _TvCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final theme = Theme.of(context);
+    final paired = ref.watch(pairedTvProvider).asData?.value;
+    return Card(
+      key: const Key('tv-card'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(l.tvTitle, style: theme.textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text(
+              paired == null ? l.tvNotPaired : l.tvPaired(paired.name),
+              key: const Key('tv-state'),
+              style: theme.textTheme.bodyMedium,
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: paired == null
+                  ? TextButton.icon(
+                      key: const Key('pair-tv'),
+                      icon: const Icon(Icons.connected_tv),
+                      label: Text(l.pairTv),
+                      onPressed: () async {
+                        await Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const PairTvPage(),
+                          ),
+                        );
+                        ref.invalidate(pairedTvProvider);
+                      },
+                    )
+                  : TextButton(
+                      key: const Key('forget-tv'),
+                      onPressed: () async {
+                        await ref.read(castBridgeProvider).forgetTv();
+                        ref.invalidate(pairedTvProvider);
+                      },
+                      child: Text(l.forgetTv),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// How opening the cast on the paired TV went.
+class _TvLinkLine extends ConsumerWidget {
+  const _TvLinkLine({required this.status});
+
+  final CastStatus status;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = context.l10n;
+    final theme = Theme.of(context);
+    final name = status.tvName ?? 'TV';
+    final link = status.tvLink!;
+    final text = switch (link) {
+      TvLinkState.opening => l.tvOpening(name),
+      TvLinkState.open => l.tvOpened(name),
+      TvLinkState.failed => l.tvFailed(name),
+      TvLinkState.changed => l.tvChanged(name),
+      TvLinkState.refused => l.tvRefused(name),
+    };
+    final trouble =
+        link == TvLinkState.failed ||
+        link == TvLinkState.changed ||
+        link == TvLinkState.refused;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              trouble ? Icons.tv_off_outlined : Icons.connected_tv,
+              color: trouble
+                  ? theme.colorScheme.error
+                  : theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                text,
+                key: const Key('tv-link'),
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+          ],
+        ),
+        if (link == TvLinkState.failed || link == TvLinkState.open)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              key: const Key('open-on-tv'),
+              onPressed: () => ref.read(castBridgeProvider).openOnTv(),
+              child: Text(l.tvOpenAgain),
+            ),
+          ),
+      ],
     );
   }
 }
