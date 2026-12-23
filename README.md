@@ -108,6 +108,9 @@ the repository secrets named at the top of
 Work happens on the `Dev` branch: a fix or feature branch goes into `Dev`
 by pull request, and a release is a pull request from `Dev` into `main`.
 
+The launcher icons are drawn from the suite's brand mark with
+`flutter test tool/launcher_icon_test.dart`.
+
 ## License
 
 Copyright (C) 2026 Edo Sagron (https://zerotrust.bz)
