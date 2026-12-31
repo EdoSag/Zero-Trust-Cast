@@ -97,9 +97,10 @@ flutter build apk --release --target-platform android-arm64
 ```
 
 Every pull request runs the analyzer and the tests, builds the APK and
-attaches it to its checks page, signed with a throwaway key. A push to any
-branch but `main` publishes its APK as the `test-build` pre-release. A
-push to `main` publishes the signed APK as a GitHub release. Signing needs
+attaches it to its checks page, signed with a throwaway key. A push to
+`main` publishes the signed APK as a GitHub release. To build a branch
+with the release key, start the workflow by hand on that branch (Actions >
+Android APK > Run workflow); that build is published nowhere. Signing needs
 the repository secrets named at the top of
 `.github/workflows/android-apk.yml`.
 

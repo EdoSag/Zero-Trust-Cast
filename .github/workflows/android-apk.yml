@@ -4,11 +4,9 @@
 # release), which shows a change still builds before it is merged. A pull
 # request build is signed with a throwaway key, never the release keystore.
 #
-# A push to any other branch publishes its APK as the pre-release named
-# "test-build" (replaced on every push), for trying work in progress on a
-# phone. Until the release keystore is added below, those test builds are
-# signed with a test key kept in the Actions cache, so each one installs
-# over the one before.
+# For a build of a branch that installs over the released app, start this
+# workflow by hand on that branch (Actions > Android APK > Run workflow). It
+# is signed with the release keystore and published nowhere.
 #
 # One-time setup (Settings > Secrets and variables > Actions > New secret):
 #   ANDROID_KEYSTORE_BASE64   the release keystore, base64 encoded
@@ -22,6 +20,7 @@ name: Android APK
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -61,13 +60,6 @@ jobs:
           flutter-version: 3.47.9
           cache: true
 
-      - name: Keep the test key between test builds
-        if: github.event_name != 'pull_request' && github.ref != 'refs/heads/main'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.zt-test-key
-          key: zt-cast-test-key-v1
-
       - name: Restore the release keystore
         # Pull request builds never get the real keystore: a pull request can
         # change what this job runs, and whatever runs here could copy the
@@ -80,22 +72,6 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/codemagic.keystore"
-          elif [ "$GITHUB_EVENT_NAME" != "pull_request" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            # A test build of a branch. The same test key every time, so a
-            # new test build installs over the last one. It will not install
-            # over a released app, and releases never use it.
-            echo "::notice::Test build: signed with the test key, not the release keystore."
-            KEYDIR="$HOME/.zt-test-key"
-            if [ ! -s "$KEYDIR/test.keystore" ]; then
-              mkdir -p "$KEYDIR"
-              openssl rand -hex 16 > "$KEYDIR/password"
-              keytool -genkeypair -keystore "$KEYDIR/test.keystore" -storetype PKCS12 \
-                -alias zerotrust -keyalg RSA -keysize 2048 -validity 3650 \
-                -storepass "$(cat "$KEYDIR/password")" -keypass "$(cat "$KEYDIR/password")" -dname "CN=Zero-Trust Cast test build"
-            fi
-            KEYSTORE_PASSWORD=$(cat "$KEYDIR/password")
-            echo "::add-mask::$KEYSTORE_PASSWORD"
-            cp "$KEYDIR/test.keystore" "$RUNNER_TEMP/codemagic.keystore"
           elif [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             # Lets a PR still prove the app builds; this APK will not install
             # over a released one. Releases never use a throwaway key.
@@ -218,6 +194,14 @@ jobs:
         working-directory: android
         run: ./gradlew --no-daemon :app:testDebugUnitTest
 
+      - name: Show which key signed the APK
+        run: |
+          # Which key signed the APK, for the build log. Every Zero-Trust app
+          # carries the same certificate (the fingerprint on the website's
+          # install page); a pull request build shows its throwaway key here.
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | grep "certificate SHA-256 digest"
+
       - name: No tracker code in our own app
         # Shared by the suite (Zero-Trust-Core, packages/zt_release_checks):
         # reads the class names in the APK just built and compares them with
@@ -239,42 +223,6 @@ jobs:
             echo "build=$BUILD"
             echo "apk=$APK"
           } >> "$GITHUB_OUTPUT"
-
-  # A push to any branch but main replaces the "test-build" pre-release with
-  # its APK. It is marked as a pre-release and never as the latest release.
-  test-build:
-    name: Publish the test build
-    needs: apk
-    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      VERSION: ${{ needs.apk.outputs.version }}
-      BUILD: ${{ needs.apk.outputs.build }}
-      APK: ${{ needs.apk.outputs.apk }}
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: ${{ env.APK }}
-
-      - name: Replace the test-build pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ github.ref_name }}
-        run: |
-          gh release delete test-build --yes --cleanup-tag || true
-          SUBJECT=$(git log -1 --pretty=%s)
-          gh release create test-build "$APK" \
-            --target "$GITHUB_SHA" \
-            --prerelease --latest=false \
-            --title "$APP_TITLE test build $VERSION (build $BUILD)" \
-            --notes "A test build from the $BRANCH branch, not a release. Latest change: $SUBJECT
-
-          Signed with a test key: it installs over earlier test builds, but not over a released app."
 
   # Publishing is a job of its own so that only it may write to the
   # repository. The build job above runs the code of every dependency, and
