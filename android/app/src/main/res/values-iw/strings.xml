@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cast_channel">שידור</string>
+    <string name="cast_notification_title">המסך שלך מוצג בטלוויזיה</string>
+    <string name="cast_notification_text">רק ברשת ה-Wi-Fi של הבית. אפשר לעצור ב"עצירה".</string>
+    <string name="cast_notification_stop">עצירה</string>
+</resources>
